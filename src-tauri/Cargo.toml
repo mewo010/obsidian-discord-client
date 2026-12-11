@@ -1,0 +1,56 @@
+[package]
+name = "obsidian-discord-client"
+version = "0.1.0"
+description = "A light, dark-glass Discord desktop client"
+authors = ["mewo010"]
+edition = "2021"
+rust-version = "1.82"
+
+[lib]
+name = "obsidian_discord_client"
+path = "src/lib.rs"
+
+[[bin]]
+name = "obsidian-discord-client"
+path = "src/main.rs"
+
+[build-dependencies]
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = [
+    "connect",
+    "handshake",
+    "rustls-tls-webpki-roots",
+    "stream",
+    "url",
+] }
+futures-util = { version = "0.3", features = ["sink"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls",
+] }
+thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rand = "0.9"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4"] }
+
+# The desktop shell and the token store are Windows-only. The core library has
+# no Tauri dependency, so its tests build without GTK or WebKit.
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-opener = "2.7"
+# Windows Credential Manager only. No Apple or Secret Service backend is pulled in.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
