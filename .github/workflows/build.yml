@@ -36,8 +36,6 @@ jobs:
           if (Test-Path package-lock.json) { npm ci } else { npm install }
 
       - name: Build the app and the installer
-        id: tauri
-        continue-on-error: true
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -48,23 +46,6 @@ jobs:
           releaseBody: "Download the NSIS setup or the portable exe below."
           releaseDraft: false
           prerelease: false
-
-      - name: Report build errors
-        if: steps.tauri.outcome == 'failure'
-        shell: pwsh
-        run: |
-          npm run build 2>&1 | Tee-Object -FilePath frontend.log
-          $frontendErrors = Get-Content frontend.log | Where-Object { $_ -match 'error' } | Select-Object -First 8
-          foreach ($line in $frontendErrors) { Write-Host "::error::$line" }
-          cargo build --release --manifest-path src-tauri/Cargo.toml --message-format=short 2>&1 | Tee-Object -FilePath build-diag.log
-          $errors = Get-Content build-diag.log | Where-Object { $_ -match 'error(\[|:)' } | Select-Object -First 12
-          if ($errors) {
-            foreach ($line in $errors) { Write-Host "::error::$line" }
-          } else {
-            $tail = Get-Content build-diag.log -Tail 25
-            foreach ($line in $tail) { Write-Host "::error::$line" }
-          }
-          exit 1
 
       - name: Upload the portable exe
         if: always()
