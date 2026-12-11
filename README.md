@@ -39,7 +39,14 @@ typing indicators.
 Logging in with your own account token is against Discord's rules, and Discord can
 ban your account for it. Use it only if you accept that risk.
 
-## Get the .exe from GitHub Actions
+## Get the .exe
+
+The quickest way is the latest release (no GitHub login needed):
+
+- <https://github.com/mewo010/obsidian-discord-client/releases/latest>
+- Download `Obsidian_0.1.0_x64-setup.exe` and run it.
+
+Or take a build straight from Actions:
 
 1. Open <https://github.com/mewo010/obsidian-discord-client/actions>.
 2. Click the newest green **build** run.
@@ -65,7 +72,8 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 ```
 
 The portable exe is at `src-tauri\target\release\obsidian-discord-client.exe`.
-To make the installer, run `tauri build --bundles nsis` with the Tauri CLI.
+To make the installer, use `npm run tauri build` (not included in Stage 1 scripts)
+or run `tauri build --bundles nsis` with the Tauri CLI.
 
 ## Create the repository from an empty folder
 
