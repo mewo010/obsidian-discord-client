@@ -1,7 +1,7 @@
 /**
  * Markdown for message text. Every server string is turned into DOM nodes with
  * textContent; innerHTML is never used. Supports bold, italics, strike,
- * underline, inline code, code blocks with highlighting and a copy button,
+ * underline, inline code, code blocks with colouring and a copy button,
  * quotes, spoilers, custom emojis, mentions, timestamps and links.
  */
 import type { MarkdownContext } from "./state";
@@ -178,42 +178,107 @@ const KEYWORDS = new Set([
   "typeof", "undefined", "use", "var", "void", "where", "while", "with", "yield",
 ]);
 
-const HIGHLIGHT_PATTERN =
-  /(\/\/[^\n]*|#[^\n]*|--[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)|" +
-  "|\\b(0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?)\\b|\\b([A-Za-z_]\\w*)\\b";
+interface Token {
+  text: string;
+  kind: string;
+}
 
-function highlighted(code: string, language: string): DocumentFragment {
-  const fragment = document.createDocumentFragment();
-  const lang = language.toLowerCase();
-  const hashComments = ["py", "python", "sh", "bash", "toml", "yaml", "yml", "rb"].includes(lang);
-  let cursor = 0;
-  HIGHLIGHT_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null = HIGHLIGHT_PATTERN.exec(code);
-  while (match) {
-    if (match.index > cursor) {
-      fragment.appendChild(textNode(code.slice(cursor, match.index)));
+const ESCAPE = String.fromCharCode(92);
+
+function isDigit(ch: string): boolean {
+  return ch >= "0" && ch <= "9";
+}
+
+function isWordChar(ch: string): boolean {
+  return /[A-Za-z0-9_]/.test(ch);
+}
+
+/** Splits code into plain words and coloured strings, comments and numbers. */
+function scanTokens(code: string): Token[] {
+  const tokens: Token[] = [];
+  let plain = "";
+  const flush = (): void => {
+    if (plain) {
+      tokens.push({ text: plain, kind: "" });
+      plain = "";
     }
-    const token = match[0];
-    let className = "";
-    if (match[1]) className = "tok-comment";
-    else if (match[2]) className = "tok-string";
-    else if (match[3]) className = "tok-number";
-    else if (match[4]) className = KEYWORDS.has(token.toLowerCase()) ? "tok-keyword" : "";
-    if (!className && token.startsWith("#") && !hashComments) {
-      fragment.appendChild(textNode(token));
-    } else if (className) {
-      const span = document.createElement("span");
-      span.className = className;
-      span.textContent = token;
-      fragment.appendChild(span);
-    } else {
-      fragment.appendChild(textNode(token));
+  };
+  let index = 0;
+  while (index < code.length) {
+    const ch = code[index];
+    const next = code[index + 1];
+    if ((ch === "/" && next === "/") || ch === "#" || (ch === "-" && next === "-")) {
+      flush();
+      let end = code.indexOf("\n", index);
+      if (end === -1) end = code.length;
+      tokens.push({ text: code.slice(index, end), kind: "tok-comment" });
+      index = end;
+      continue;
     }
-    cursor = match.index + token.length;
-    match = HIGHLIGHT_PATTERN.exec(code);
+    if (ch === "/" && next === "*") {
+      flush();
+      const close = code.indexOf("*/", index + 2);
+      const end = close === -1 ? code.length : close + 2;
+      tokens.push({ text: code.slice(index, end), kind: "tok-comment" });
+      index = end;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      flush();
+      let end = index + 1;
+      while (end < code.length) {
+        if (code[end] === ESCAPE) {
+          end += 2;
+          continue;
+        }
+        if (code[end] === ch) {
+          end += 1;
+          break;
+        }
+        end += 1;
+      }
+      tokens.push({ text: code.slice(index, end), kind: "tok-string" });
+      index = end;
+      continue;
+    }
+    if (isDigit(ch)) {
+      flush();
+      let end = index;
+      while (end < code.length && isWordChar(code[end])) end += 1;
+      tokens.push({ text: code.slice(index, end), kind: "tok-number" });
+      index = end;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      flush();
+      let end = index;
+      while (end < code.length && isWordChar(code[end])) end += 1;
+      const word = code.slice(index, end);
+      tokens.push({
+        text: word,
+        kind: KEYWORDS.has(word.toLowerCase()) ? "tok-keyword" : "",
+      });
+      index = end;
+      continue;
+    }
+    plain += ch;
+    index += 1;
   }
-  if (cursor < code.length) {
-    fragment.appendChild(textNode(code.slice(cursor)));
+  flush();
+  return tokens;
+}
+
+function highlighted(code: string): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  for (const token of scanTokens(code)) {
+    if (!token.kind) {
+      fragment.appendChild(textNode(token.text));
+      continue;
+    }
+    const span = document.createElement("span");
+    span.className = token.kind;
+    span.textContent = token.text;
+    fragment.appendChild(span);
   }
   return fragment;
 }
@@ -243,7 +308,7 @@ function codeBlock(code: string, language: string): HTMLElement {
 
   const pre = document.createElement("pre");
   const block = document.createElement("code");
-  block.appendChild(highlighted(code, language));
+  block.appendChild(highlighted(code));
   pre.appendChild(block);
 
   wrapper.append(head, pre);
