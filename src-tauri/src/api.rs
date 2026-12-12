@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use crate::models::{Channel, DiscordErrorBody, Guild, Message, User};
+use crate::models::{Channel, DiscordErrorBody, Guild, Member, Message, Relationship, User};
+use crate::upload::{multipart_file_header, multipart_head, multipart_tail, UploadPart};
 
 const API_BASE: &str = "https://discord.com/api/v10";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -258,7 +259,7 @@ impl DiscordApi {
     pub async fn get_private_channels(&self) -> Result<Vec<Channel>, ApiError> {
         self.send_json(
             Method::GET,
-            "GET /users/@me/channels",
+            "/users/@me/channels",
             "/users/@me/channels",
             None,
         )
@@ -322,6 +323,258 @@ impl DiscordApi {
         let path = format!("/users/{}", urlencoding::encode(user_id));
         self.send_json(Method::GET, "GET /users/{user_id}", &path, None)
             .await
+    }
+
+    pub async fn get_guild_members(
+        &self,
+        guild_id: &str,
+        limit: u16,
+    ) -> Result<Vec<Member>, ApiError> {
+        let limit = limit.clamp(1, 1000);
+        let path = format!(
+            "/guilds/{}/members?limit={}",
+            urlencoding::encode(guild_id),
+            limit
+        );
+        self.send_json(Method::GET, "GET /guilds/{guild_id}/members", &path, None)
+            .await
+    }
+
+    pub async fn get_relationships(&self) -> Result<Vec<Relationship>, ApiError> {
+        self.send_json(
+            Method::GET,
+            "GET /users/@me/relationships",
+            "/users/@me/relationships",
+            None,
+        )
+        .await
+    }
+
+    pub async fn add_friend(&self, username: &str) -> Result<Relationship, ApiError> {
+        self.send_json(
+            Method::POST,
+            "POST /users/@me/relationships",
+            "/users/@me/relationships",
+            Some(json!({ "username": username })),
+        )
+        .await
+    }
+
+    pub async fn edit_message(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        content: &str,
+    ) -> Result<Message, ApiError> {
+        let path = format!(
+            "/channels/{}/messages/{}",
+            urlencoding::encode(channel_id),
+            urlencoding::encode(message_id)
+        );
+        self.send_json(
+            Method::PATCH,
+            "PATCH /channels/{channel_id}/messages/{message_id}",
+            &path,
+            Some(json!({ "content": content })),
+        )
+        .await
+    }
+
+    pub async fn delete_message(&self, channel_id: &str, message_id: &str) -> Result<(), ApiError> {
+        let path = format!(
+            "/channels/{}/messages/{}",
+            urlencoding::encode(channel_id),
+            urlencoding::encode(message_id)
+        );
+        self.send(
+            Method::DELETE,
+            "DELETE /channels/{channel_id}/messages/{message_id}",
+            &path,
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn add_reaction(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &str,
+    ) -> Result<(), ApiError> {
+        self.reaction_request(Method::PUT, channel_id, message_id, emoji)
+            .await
+    }
+
+    pub async fn remove_reaction(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &str,
+    ) -> Result<(), ApiError> {
+        self.reaction_request(Method::DELETE, channel_id, message_id, emoji)
+            .await
+    }
+
+    async fn reaction_request(
+        &self,
+        method: Method,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &str,
+    ) -> Result<(), ApiError> {
+        let path = format!(
+            "/channels/{}/messages/{}/reactions/{}/@me",
+            urlencoding::encode(channel_id),
+            urlencoding::encode(message_id),
+            reaction_emoji_param(emoji)
+        );
+        let route = if method == Method::PUT {
+            "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me"
+        } else {
+            "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me"
+        };
+        self.send(method, route, &path, None).await?;
+        Ok(())
+    }
+
+    /// Uploads one or more files in one multipart message. `progress` is
+    /// called with (sent, total) bytes while the body streams out.
+    pub async fn upload_attachment<F>(
+        &self,
+        channel_id: &str,
+        parts: Vec<UploadPart>,
+        content: &str,
+        reply_to: Option<&str>,
+        progress: F,
+    ) -> Result<Message, ApiError>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        let mut payload = json!({
+            "content": content,
+            "tts": false,
+        });
+        if let Some(reply_id) = reply_to {
+            payload["message_reference"] = json!({
+                "message_id": reply_id,
+                "channel_id": channel_id,
+                "fail_if_not_exists": false,
+            });
+        }
+        let payload_json = payload.to_string();
+        let boundary = format!("obsidian{}", uuid::Uuid::new_v4().simple());
+        let tail = multipart_tail(&boundary);
+        let file_bytes: usize = parts.iter().map(|part| part.bytes.len()).sum();
+        let mut body = Vec::with_capacity(file_bytes + tail.len() + 512);
+        body.extend_from_slice(&multipart_head(&boundary, &payload_json));
+        for (index, part) in parts.iter().enumerate() {
+            body.extend_from_slice(&multipart_file_header(
+                &boundary,
+                index,
+                &part.filename,
+                &part.content_type,
+            ));
+            body.extend_from_slice(&part.bytes);
+        }
+        body.extend_from_slice(&tail);
+
+        let body = Arc::new(body);
+        let progress = Arc::new(progress);
+        let url = format!(
+            "{API_BASE}/channels/{}/messages",
+            urlencoding::encode(channel_id)
+        );
+        let key = bucket_key(&Method::POST, "POST /channels/{channel_id}/messages");
+        let bucket = self.bucket(&key).await;
+        let mut rate_limit_attempts = 0u32;
+
+        loop {
+            let mut state = bucket.lock().await;
+            if let Some(until) = state.blocked_until {
+                let now = Instant::now();
+                if until > now {
+                    tokio::time::sleep(until - now).await;
+                }
+                state.blocked_until = None;
+            }
+
+            let stream = {
+                let body = body.clone();
+                let progress = progress.clone();
+                futures_util::stream::unfold(0usize, move |offset| {
+                    let body = body.clone();
+                    let progress = progress.clone();
+                    async move {
+                        if offset >= body.len() {
+                            return None;
+                        }
+                        let end = (offset + 64 * 1024).min(body.len());
+                        progress(end as u64, body.len() as u64);
+                        let chunk = body[offset..end].to_vec();
+                        Some((Ok::<Vec<u8>, std::io::Error>(chunk), end))
+                    }
+                })
+            };
+
+            let request = self
+                .inner
+                .http
+                .post(&url)
+                .header(reqwest::header::AUTHORIZATION, &self.inner.token)
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .header(reqwest::header::CONTENT_LENGTH, body.len())
+                .body(reqwest::Body::wrap_stream(stream));
+
+            let response = match request.send().await {
+                Ok(response) => response,
+                Err(error) => return Err(ApiError::Network(error.to_string())),
+            };
+
+            let status = response.status();
+            let headers = response.headers().clone();
+            update_bucket(&mut state, &headers);
+            let bytes = match response.bytes().await {
+                Ok(bytes) => bytes,
+                Err(error) => return Err(ApiError::Network(error.to_string())),
+            };
+
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                let body_text = String::from_utf8_lossy(&bytes).to_string();
+                let retry_after = parse_retry_after(&headers, &body_text);
+                let global = is_global_limit(&headers, &body_text);
+                rate_limit_attempts += 1;
+                if !should_retry_429(rate_limit_attempts) {
+                    return Err(ApiError::RateLimited {
+                        retry_after,
+                        global,
+                    });
+                }
+                let wait = (retry_after + rand::random::<f64>() * 0.5).clamp(0.1, 65.0);
+                tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+                continue;
+            }
+
+            if !status.is_success() {
+                return Err(error_from_body(status, &bytes));
+            }
+
+            return serde_json::from_slice::<Message>(&bytes)
+                .map_err(|error| ApiError::Parse(error.to_string()));
+        }
+    }
+}
+
+/// Emoji path segment for a reaction route. Custom emojis keep their
+/// `name:id` colon; unicode emojis are percent encoded.
+pub fn reaction_emoji_param(emoji: &str) -> String {
+    if emoji.contains(':') {
+        emoji.to_string()
+    } else {
+        urlencoding::encode(emoji).to_string()
     }
 }
 
@@ -571,5 +824,38 @@ mod tests {
             br#"{"message":"401: Unauthorized","code":0}"#,
         );
         assert!(matches!(unauthorized, ApiError::Unauthorized));
+    }
+
+    #[test]
+    fn stage_two_routes_use_the_right_bucket() {
+        assert_eq!(
+            bucket_key(
+                &Method::PATCH,
+                "/channels/{channel_id}/messages/{message_id}"
+            ),
+            "PATCH /channels/{id}/messages/{id}"
+        );
+        assert_eq!(
+            bucket_key(
+                &Method::PUT,
+                "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me"
+            ),
+            "PUT /channels/{id}/messages/{id}/reactions/{id}/@me"
+        );
+        assert_eq!(
+            bucket_key(&Method::POST, "/users/@me/relationships"),
+            "POST /users/@me/relationships"
+        );
+        assert_eq!(
+            bucket_key(&Method::GET, "/guilds/{guild_id}/members"),
+            "GET /guilds/{id}/members"
+        );
+    }
+
+    #[test]
+    fn reaction_emoji_is_encoded_only_when_unicode() {
+        assert_eq!(reaction_emoji_param("🔥"), "%F0%9F%94%A5");
+        assert_eq!(reaction_emoji_param("cat:1234567890"), "cat:1234567890");
+        assert_eq!(reaction_emoji_param("👍🏽"), "%F0%9F%91%8D%F0%9F%8F%BD");
     }
 }
