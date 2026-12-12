@@ -1,6 +1,6 @@
 [package]
 name = "obsidian-discord-client"
-version = "0.1.0"
+version = "0.2.0"
 description = "A light, dark-glass Discord desktop client"
 authors = ["mewo010"]
 edition = "2021"
@@ -33,6 +33,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = [
 futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.12", default-features = false, features = [
     "json",
+    "multipart",
+    "stream",
     "rustls-tls",
 ] }
 thiserror = "2"
