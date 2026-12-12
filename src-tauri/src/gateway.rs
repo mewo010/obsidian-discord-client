@@ -10,9 +10,9 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use obsidian_discord_client::models::{
-    GatewayDispatch, GatewayFrame, HelloPayload, Message, ReadyPayload, User, OP_DISPATCH,
-    OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION, OP_RECONNECT,
-    OP_RESUME,
+    GatewayDispatch, GatewayFrame, HelloPayload, MessageUpdatePayload, ReadyPayload, User,
+    OP_DISPATCH, OP_HEARTBEAT, OP_HEARTBEAT_ACK, OP_HELLO, OP_IDENTIFY, OP_INVALID_SESSION,
+    OP_RECONNECT, OP_RESUME,
 };
 
 const GATEWAY_URL: &str = "wss://gateway.discord.gg";
@@ -342,19 +342,35 @@ async fn connect_once(
                         }
                         return Outcome::InvalidSession;
                     }
-                    OP_DISPATCH => {
-                        match frame.dispatch() {
-                            Ok(Some(GatewayDispatch::Ready(ready))) => {
-                                store_ready(app, session, &ready);
-                                *attempt = 0;
-                            }
-                            Ok(Some(GatewayDispatch::MessageCreate(message))) => {
-                                emit_message(app, &message);
-                            }
-                            Ok(None) => {}
-                            Err(_) => {}
+                    OP_DISPATCH => match frame.dispatch() {
+                        Ok(Some(GatewayDispatch::Ready(ready))) => {
+                            store_ready(app, session, &ready);
+                            *attempt = 0;
                         }
-                    }
+                        Ok(Some(GatewayDispatch::MessageCreate(message))) => {
+                            emit_event(app, "MESSAGE_CREATE", &message);
+                        }
+                        Ok(Some(GatewayDispatch::MessageUpdate(patch))) => {
+                            emit_update(app, &patch);
+                        }
+                        Ok(Some(GatewayDispatch::MessageDelete(payload))) => {
+                            emit_event(app, "MESSAGE_DELETE", &payload);
+                        }
+                        Ok(Some(GatewayDispatch::ReactionAdd(payload))) => {
+                            emit_event(app, "MESSAGE_REACTION_ADD", &payload);
+                        }
+                        Ok(Some(GatewayDispatch::ReactionRemove(payload))) => {
+                            emit_event(app, "MESSAGE_REACTION_REMOVE", &payload);
+                        }
+                        Ok(Some(GatewayDispatch::TypingStart(payload))) => {
+                            emit_event(app, "TYPING_START", &payload);
+                        }
+                        Ok(Some(GatewayDispatch::PresenceUpdate(payload))) => {
+                            emit_event(app, "PRESENCE_UPDATE", &payload);
+                        }
+                        Ok(None) => {}
+                        Err(_) => {}
+                    },
                     _ => {}
                 }
             }
@@ -389,8 +405,10 @@ fn store_ready(app: &AppHandle, session: &mut Session, ready: &ReadyPayload) {
     emit_event(app, "READY", ready);
 }
 
-fn emit_message(app: &AppHandle, message: &Message) {
-    emit_event(app, "MESSAGE_CREATE", message);
+/// An update only carries what changed. A missing content field must never
+/// clear the text on the screen, so the payload goes out as it arrived.
+fn emit_update(app: &AppHandle, patch: &MessageUpdatePayload) {
+    emit_event(app, "MESSAGE_UPDATE", patch);
 }
 
 fn spawn_heartbeat(
