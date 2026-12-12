@@ -9,8 +9,8 @@
   <body>
     <div class="titlebar" data-tauri-drag-region>
       <div class="titlebar-brand" data-tauri-drag-region>
-        <span class="brand-dot"></span>
-        <span>Obsidian</span>
+        <span class="crystal" aria-hidden="true"></span>
+        <span class="wordmark">OBSIDIAN</span>
       </div>
       <div class="titlebar-controls">
         <button id="win-min" class="win-btn" type="button" aria-label="Minimize">
@@ -27,6 +27,7 @@
 
     <section id="login" class="login-root">
       <div class="glass login-card">
+        <div class="login-brand"><span class="crystal big" aria-hidden="true"></span></div>
         <h1>Obsidian</h1>
         <p class="sub">A small, fast Discord client. Sign in with your account token.</p>
         <form id="login-form" autocomplete="off">
@@ -63,41 +64,125 @@
     </section>
 
     <section id="app" class="app" hidden>
-      <nav id="rail" class="rail" aria-label="Servers"></nav>
-      <aside class="sidebar glass">
-        <div class="sidebar-head">
-          <span id="sidebar-title">Direct messages</span>
-          <button id="open-dms" class="ghost" type="button" aria-label="Direct messages">@</button>
+      <nav class="rail" aria-label="Servers">
+        <button id="home-btn" class="rail-item home" type="button" title="Direct Messages and Friends">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11.2 12 4l8 7.2V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" />
+          </svg>
+        </button>
+        <div class="rail-sep"></div>
+        <div id="guild-list" class="rail-scroll"></div>
+        <div class="rail-spacer"></div>
+        <button id="me" class="rail-me" type="button" title="Account">
+          <span class="me-glyph"></span>
+        </button>
+      </nav>
+
+      <aside id="sidebar" class="sidebar glass">
+        <header class="sidebar-head">
+          <span id="sidebar-title">Direct Messages</span>
+          <button id="sidebar-close" class="icon-btn compact-only" type="button" aria-label="Close the chat list">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4 4 14" /></svg>
+          </button>
+        </header>
+        <div id="friends-tabs" class="tabs" hidden>
+          <button type="button" data-tab="online" class="active">Online</button>
+          <button type="button" data-tab="all">All</button>
+          <button type="button" data-tab="pending">Pending</button>
+          <button type="button" data-tab="blocked">Blocked</button>
+          <button type="button" data-tab="add">Add Friend</button>
         </div>
         <div id="channel-list" class="channel-list"></div>
       </aside>
+
       <main class="main">
-        <header class="channel-header glass">
-          <div class="channel-heading">
-            <span id="channel-title">Select a channel</span>
-            <span id="channel-sub" class="channel-sub"></span>
+        <header class="chat-header glass">
+          <button id="back-btn" class="back-btn" type="button" title="Show the chat list">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5" /></svg>
+            <span id="back-label">Back to Channels</span>
+          </button>
+          <div class="crumbs">
+            <span id="crumb-server" class="crumb-server">Direct Messages</span>
+            <span class="crumb-sep">›</span>
+            <span id="crumb-channel" class="crumb-channel">Pick a chat</span>
           </div>
-          <div id="conn" class="conn offline">
-            <span class="conn-dot"></span>
-            <span id="conn-text">Offline</span>
+          <span id="chat-topic" class="topic" hidden></span>
+          <div class="header-actions">
+            <div id="conn" class="conn offline"><span class="conn-dot"></span><span id="conn-text">Offline</span></div>
+            <button id="toggle-members" class="icon-btn" type="button" title="Members">
+              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" /></svg>
+            </button>
           </div>
         </header>
-        <div id="feed" class="feed" tabindex="0"></div>
-        <div id="composer-wrap" class="composer-wrap glass">
+
+        <div class="chat-body">
+          <div class="feed-wrap">
+            <div id="feed" class="feed" tabindex="0"></div>
+            <div id="typing" class="typing" aria-live="polite">
+              <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span id="typing-text"></span>
+            </div>
+          </div>
+          <aside id="members" class="members glass" hidden>
+            <header class="members-head">
+              <span id="members-title">Members</span>
+              <button id="members-close" class="icon-btn" type="button" aria-label="Close members">
+                <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4 4 14" /></svg>
+              </button>
+            </header>
+            <div id="member-list" class="member-list"></div>
+          </aside>
+        </div>
+
+        <div class="composer-area glass">
+          <div id="reply-bar" class="reply-bar" hidden>
+            <div class="reply-line">
+              <span class="reply-dot"></span>
+              <span class="reply-label">Replying to <b id="reply-name"></b></span>
+              <span id="reply-text" class="reply-text"></span>
+            </div>
+            <button id="reply-close" class="icon-btn" type="button" aria-label="Cancel reply">
+              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4 4 14" /></svg>
+            </button>
+          </div>
+          <div id="upload-bar" class="upload-bar" hidden>
+            <div id="upload-list" class="upload-list"></div>
+            <div class="upload-progress"><div id="upload-progress-fill" class="upload-progress-fill"></div></div>
+          </div>
           <div id="composer-error" class="error" role="alert" hidden></div>
           <div class="composer-row">
-            <textarea
-              id="composer"
-              rows="1"
-              placeholder="Message"
-              disabled
-              spellcheck="true"
-            ></textarea>
+            <button id="attach-btn" class="icon-btn attach" type="button" title="Attach a file">
+              <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M3 9h12" /></svg>
+            </button>
+            <textarea id="composer" rows="1" placeholder="Message" disabled spellcheck="true"></textarea>
             <button id="send" class="primary send" type="button" disabled>Send</button>
           </div>
+          <input id="file-input" type="file" multiple hidden />
         </div>
       </main>
+
+      <div id="account-menu" class="account-menu glass" hidden>
+        <div id="account-name" class="account-name">Signed in</div>
+        <div class="account-hint">Stage 2 · v0.2.0</div>
+        <button id="logout" class="account-logout" type="button">Log out</button>
+      </div>
+
+      <div id="drop-overlay" class="drop-overlay" hidden>
+        <div class="drop-card glass">
+          <span class="drop-glyph"></span>
+          <p>Drop files to upload</p>
+        </div>
+      </div>
     </section>
+
+    <div id="palette" class="overlay" hidden>
+      <div class="palette-card glass">
+        <input id="palette-input" class="palette-input" placeholder="Jump to a server, channel, DM or friend" />
+        <div id="palette-list" class="palette-list"></div>
+      </div>
+    </div>
+
+    <div id="modal" class="overlay" hidden></div>
 
     <script src="app.js"></script>
   </body>

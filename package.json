@@ -1,8 +1,8 @@
 {
   "name": "obsidian-discord-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "A light, dark-glass Discord desktop client (Stage 1).",
+  "description": "A light, dark-glass Discord desktop client (Stage 2).",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && esbuild src/main.ts --bundle --minify --format=iife --target=es2020 --outfile=dist/app.js && esbuild src/styles.css --minify --outfile=dist/styles.css && node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\"",
